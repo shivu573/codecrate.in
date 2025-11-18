@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - ClassSync</title>
+    <link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="#" class="nav-brand">ClassSync Admin</a>
+            <ul class="nav-menu">
+                <li><a href="dashboard.html" class="nav-link">Dashboard</a></li>
+                <li><a href="students.html" class="nav-link">Students</a></li>
+                <li><a href="teachers.html" class="nav-link">Teachers</a></li>
+                <li><a href="classes.html" class="nav-link">Classes</a></li>
+                <li><a href="analytics.html" class="nav-link">Analytics</a></li>
+                <li><button id="theme-toggle" class="theme-toggle">🌙</button></li>
+                <li><button onclick="SessionManager.logout()" class="btn btn-danger btn-sm">Logout</button></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container" style="margin-top: 40px;">
+        <h1>Welcome, <span id="adminName">Admin</span></h1>
+        <p style="color: var(--text-secondary); margin-bottom: 30px;">Overview of your classroom management system</p>
+
+        <!-- Stats Cards -->
+        <div class="stats-grid">
+            <div class="stat-card" style="background: linear-gradient(135deg, #667eea, #764ba2);">
+                <h3 id="totalStudents">0</h3>
+                <p>Total Students</p>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #06d6a0, #00b894);">
+                <h3 id="totalTeachers">0</h3>
+                <p>Total Teachers</p>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #ffd166, #ef8354);">
+                <h3 id="totalClasses">0</h3>
+                <p>Total Classes</p>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #4361ee, #3f37c9);">
+                <h3 id="avgAttendance">0%</h3>
+                <p>Avg Attendance (30 days)</p>
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="card">
+            <div class="card-header">Quick Actions</div>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                <button class="btn btn-primary" onclick="window.location.href='students.html'">
+                    Add Student
+                </button>
+                <button class="btn btn-primary" onclick="window.location.href='teachers.html'">
+                    Add Teacher
+                </button>
+                <button class="btn btn-primary" onclick="window.location.href='classes.html'">
+                    Create Class
+                </button>
+                <button class="btn btn-success" onclick="window.location.href='analytics.html'">
+                    View Analytics
+                </button>
+            </div>
+        </div>
+
+        <!-- Recent Activity -->
+        <div class="card">
+            <div class="card-header">Class-wise Attendance Summary</div>
+            <div id="classAttendance">
+                <div class="spinner"></div>
+            </div>
+        </div>
+
+        <!-- Monthly Trend Chart -->
+        <div class="card">
+            <div class="card-header">Attendance Trend (Last 6 Months)</div>
+            <canvas id="trendChart"></canvas>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="../assets/js/api.js"></script>
+    <script>
+        let user = null;
+
+        async function loadDashboard() {
+            // Check authentication
+            user = await SessionManager.requireAuth(['admin']);
+            if (!user) return;
+
+            document.getElementById('adminName').textContent = user.name;
+
+            // Load statistics
+            await loadStats();
+            await loadClassAttendance();
+            await loadTrendChart();
+        }
+
+        async function loadStats() {
+            try {
+                // Get overall stats
+                const statsResponse = await API.getAttendanceStats();
+                const stats = statsResponse.data;
+
+                // Get counts
+                const studentsResponse = await API.getStudents();
+                const teachersResponse = await API.getTeachers();
+                const classesResponse = await API.getClasses();
+
+                document.getElementById('totalStudents').textContent = studentsResponse.data.length;
+                document.getElementById('totalTeachers').textContent = teachersResponse.data.length;
+                document.getElementById('totalClasses').textContent = classesResponse.data.length;
+                document.getElementById('avgAttendance').textContent =
+                    stats.overall.overall_percentage + '%';
+            } catch (error) {
+                console.error('Error loading stats:', error);
+                Utils.showAlert('Failed to load statistics', 'danger');
+            }
+        }
+
+        async function loadClassAttendance() {
+            try {
+                const response = await API.getAttendanceStats();
+                const classwise = response.data.classwise;
+
+                const container = document.getElementById('classAttendance');
+                container.innerHTML = '';
+
+                if (classwise.length === 0) {
+                    container.innerHTML = '<p>No attendance data available</p>';
+                    return;
+                }
+
+                const table = document.createElement('div');
+                table.className = 'table-responsive';
+                table.innerHTML = `
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Class</th>
+                                <th>Total Students</th>
+                                <th>Total Records</th>
+                                <th>Present Count</th>
+                                <th>Attendance %</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${classwise.map(c => `
+                                <tr>
+                                    <td><strong>${c.class_name} ${c.section || ''}</strong></td>
+                                    <td>${c.total_students}</td>
+                                    <td>${c.total_records}</td>
+                                    <td>${c.present_count}</td>
+                                    <td>
+                                        <span class="badge ${
+                                            c.percentage >= 75 ? 'badge-success' :
+                                            c.percentage >= 50 ? 'badge-warning' : 'badge-danger'
+                                        }">
+                                            ${c.percentage || 0}%
+                                        </span>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+                container.appendChild(table);
+            } catch (error) {
+                console.error('Error loading class attendance:', error);
+                document.getElementById('classAttendance').innerHTML =
+                    '<p>Failed to load attendance data</p>';
+            }
+        }
+
+        async function loadTrendChart() {
+            try {
+                const response = await API.getAttendanceStats();
+                const monthly = response.data.monthly;
+
+                if (monthly.length === 0) {
+                    document.getElementById('trendChart').parentElement.innerHTML =
+                        '<p>No trend data available</p>';
+                    return;
+                }
+
+                const labels = monthly.map(m => {
+                    const [year, month] = m.month.split('-');
+                    return Utils.getMonthName(parseInt(month)) + ' ' + year;
+                });
+
+                const data = monthly.map(m => m.percentage);
+
+                const ctx = document.getElementById('trendChart').getContext('2d');
+                new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Attendance %',
+                            data: data,
+                            borderColor: '#4361ee',
+                            backgroundColor: 'rgba(67, 97, 238, 0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: {
+                            legend: {
+                                display: true,
+                                position: 'top'
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                max: 100,
+                                ticks: {
+                                    callback: function(value) {
+                                        return value + '%';
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading trend chart:', error);
+            }
+        }
+
+        // Load dashboard on page load
+        loadDashboard();
+    </script>
+</body>
+</html>
